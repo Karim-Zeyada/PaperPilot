@@ -19,14 +19,19 @@ DISCOURSE_ID2LABEL: dict[int, str] = {idx: label for idx, label in enumerate(DIS
 
 _RAW_TO_CANONICAL_DISCOURSE: dict[str, str] = {
     "background": "BACKGROUND",
+    "bac": "BACKGROUND",
     "objective": "OBJECTIVE",
     "objectives": "OBJECTIVE",
+    "obj": "OBJECTIVE",
     "method": "METHOD",
     "methods": "METHOD",
+    "met": "METHOD",
     "result": "RESULT",
     "results": "RESULT",
+    "res": "RESULT",
     "conclusion": "CONCLUSION_OTHER",
     "conclusions": "CONCLUSION_OTHER",
+    "con": "CONCLUSION_OTHER",
     "other": "CONCLUSION_OTHER",
     "conclusion_other": "CONCLUSION_OTHER",
 }
@@ -242,12 +247,19 @@ def load_csabstruct_dataset(cache_dir: str | Path = "data/raw/csabstruct") -> di
         for split_name in ("train", "validation", "test"):
             if split_name not in hf_ds:
                 continue
+            ds_split = hf_ds[split_name]
+            labels_feat = ds_split.features.get("labels")
+            label_feat = ds_split.features.get("label")
+            seq_label_feat = getattr(labels_feat, "feature", None)
+
             rows: list[dict[str, Any]] = []
-            for row_idx, item in enumerate(hf_ds[split_name]):
+            for row_idx, item in enumerate(ds_split):
                 if "sentences" in item and "labels" in item:
                     doc_id = str(item.get("abstract_id") or f"cs_{row_idx}")
                     for s_idx, (s_text, r_lbl) in enumerate(zip(item["sentences"], item["labels"])):
-                        canon = normalize_discourse_label(r_lbl)
+                        if isinstance(r_lbl, int) and seq_label_feat is not None and hasattr(seq_label_feat, "int2str"):
+                            r_lbl = seq_label_feat.int2str(r_lbl)
+                        canon = normalize_discourse_label(str(r_lbl))
                         rows.append(
                             {
                                 "doc_id": doc_id,
@@ -259,7 +271,10 @@ def load_csabstruct_dataset(cache_dir: str | Path = "data/raw/csabstruct") -> di
                             }
                         )
                 elif "text" in item and "label" in item:
-                    canon = normalize_discourse_label(item["label"])
+                    r_lbl = item["label"]
+                    if isinstance(r_lbl, int) and label_feat is not None and hasattr(label_feat, "int2str"):
+                        r_lbl = label_feat.int2str(r_lbl)
+                    canon = normalize_discourse_label(str(r_lbl))
                     rows.append(
                         {
                             "doc_id": str(item.get("abstract_id") or f"cs_{row_idx}"),
@@ -380,19 +395,27 @@ def load_scierc_dataset(
             _convert_docs(docs, out_name)
         return splits, stats_by_split
 
-    from datasets import load_dataset
-
     last_err: Exception | None = None
-    for hf_name in ("hrithikpiyush/scierc", "allenai/scierc", "nsusemiehl/SciERC"):
-        try:
-            hf_ds = load_dataset(hf_name)
-            for hf_split, out_name in (("train", "train"), ("validation", "validation"), ("dev", "validation"), ("test", "test")):
-                if hf_split in hf_ds and out_name not in splits:
-                    _convert_docs(hf_ds[hf_split], out_name)
-            if splits:
-                return splits, stats_by_split
-        except Exception as err:
-            last_err = err
+    try:
+        from huggingface_hub import hf_hub_download
+
+        for repo_id in ("zj88zj/SCIERC", "sthoran/scierc_processed_data"):
+            try:
+                splits.clear()
+                stats_by_split.clear()
+                for local_name, out_name in (("train", "train"), ("dev", "validation"), ("test", "test")):
+                    json_path = Path(
+                        hf_hub_download(repo_id=repo_id, filename=f"{local_name}.json", repo_type="dataset")
+                    )
+                    with json_path.open("r", encoding="utf-8") as fh:
+                        docs = [json.loads(line) for line in fh if line.strip()]
+                    _convert_docs(docs, out_name)
+                if splits:
+                    return splits, stats_by_split
+            except Exception as err:
+                last_err = err
+    except Exception as err:
+        last_err = err
 
     raise RuntimeError(
         "Could not load SciERC from local cache (`data/raw/scierc/*.jsonl`) or Hugging Face Hub."
