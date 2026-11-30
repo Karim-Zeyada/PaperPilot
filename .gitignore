@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# Environment & Secrets
+.env
+.env.local
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Data & Checkpoints (keep READMEs)
+data/raw/*
+!data/raw/README.md
+data/processed/*
+!data/processed/README.md
+data/chroma_db/
+models/*
+!models/.gitkeep
+
+# Frontend (Phase 2)
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
